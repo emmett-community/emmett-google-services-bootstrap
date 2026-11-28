@@ -136,6 +136,10 @@ const resolvePath = (inputPath: string): string => {
     : path.resolve(process.cwd(), inputPath);
 };
 
+// A gateway in front of the service (Firebase Hosting, for one) may cache a response, so the API
+// states that its responses are not cacheable. `appOptions.cacheControl` replaces it.
+const DEFAULT_CACHE_CONTROL = 'private, no-store';
+
 // Well under the 60 s a gateway gives a request; a healthy publication takes milliseconds
 const DEFAULT_PUBLISH_TIMEOUT_MS = 10000;
 
@@ -200,6 +204,7 @@ export class ServiceBootstrap {
     );
 
     return getApplication({
+      cacheControl: DEFAULT_CACHE_CONTROL,
       ...(options.appOptions ?? {}),
       openApiValidator,
       observability: logger ? { logger } : undefined,

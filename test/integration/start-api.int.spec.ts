@@ -12,7 +12,9 @@ const fixtures = path.join(
   'probes-api',
 );
 
-const startService = async (options: { started?: boolean } = {}) => {
+const startService = async (
+  options: { started?: boolean; cacheControl?: string } = {},
+) => {
   const { bootstrap, messageBus } = createTestServiceBootstrap({
     serviceName: 'orders',
     observability: { createLogger: false },
@@ -23,6 +25,10 @@ const startService = async (options: { started?: boolean } = {}) => {
     handlersPath: path.join(fixtures, 'handlers'),
     port: 0,
     registerSignalHandlers: false,
+    appOptions:
+      options.cacheControl === undefined
+        ? undefined
+        : { cacheControl: options.cacheControl },
     initializeHandlers: (handlers, ctx) =>
       (
         handlers as {
@@ -57,6 +63,30 @@ void describe('startApi - integration', () => {
         { name: 'PubSub', ok: true },
       ],
     });
+
+    await bootstrap.shutdown('test', 0);
+  });
+
+  void it('sends Cache-Control private, no-store on every response by default', async () => {
+    const { bootstrap, baseUrl } = await startService();
+
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.headers.get('cache-control'), 'private, no-store');
+
+    const unknown = await fetch(`${baseUrl}/nothing-here`);
+    assert.equal(unknown.status, 404);
+    assert.equal(unknown.headers.get('cache-control'), 'private, no-store');
+
+    await bootstrap.shutdown('test', 0);
+  });
+
+  void it('sends the Cache-Control that appOptions gives instead of the default', async () => {
+    const { bootstrap, baseUrl } = await startService({
+      cacheControl: 'no-cache',
+    });
+
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.headers.get('cache-control'), 'no-cache');
 
     await bootstrap.shutdown('test', 0);
   });

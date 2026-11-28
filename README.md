@@ -10,7 +10,7 @@ Service bootstrap for event-driven apps using Google Cloud. This package wires F
 - ✅ Realtime DB projections hooked automatically
 - ✅ Transactional outbox for the published events and an inbox for the subscribers, wired to the event store and the message bus
 - ✅ Built-in dependency checks and graceful shutdown
-- ✅ OpenAPI-ready app creation with sensible defaults
+- ✅ OpenAPI-ready app creation with sensible defaults, `Cache-Control: private, no-store` on every response among them (`appOptions.cacheControl` replaces it)
 - ✅ Auth security handlers available without extra service deps, for users and for internal routes called by Google services
 - ✅ No side effects on import
 
@@ -35,7 +35,7 @@ Minimal service dependencies:
 ```json
 {
   "dependencies": {
-    "@emmett-community/emmett-google-services-bootstrap": "^0.7.0"
+    "@emmett-community/emmett-google-services-bootstrap": "^0.8.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21"

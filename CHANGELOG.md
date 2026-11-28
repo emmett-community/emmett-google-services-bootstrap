@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.8.0] - 2026-11-28
+
+### Changed
+
+- `createApp` and `startApi` send `Cache-Control: private, no-store` on every response by default, through the new `cacheControl` option of `@emmett-community/emmett-expressjs-with-openapi` 0.10.0 (which this version requires, `^0.10.0`). A gateway or a CDN in front of the service, Firebase Hosting for one, decides what to cache from this header. A service that wants another value passes it in `appOptions.cacheControl`, and a route that sets its own `Cache-Control` keeps it. Integration tests on `startApi` check the default, a 404 and a value given in `appOptions`.
+
 ## [0.7.0] - 2026-11-09
 
 ### Added

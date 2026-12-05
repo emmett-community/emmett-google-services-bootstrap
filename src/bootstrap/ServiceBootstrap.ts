@@ -19,6 +19,7 @@ import type { app as FirebaseAppNamespace } from 'firebase-admin';
 import type { Database } from 'firebase-admin/database';
 import { FirebaseInitializer } from '../firebase/FirebaseInitializer';
 import { PubSubInitializer } from '../pubsub/PubSubInitializer';
+import { withDefaultDeliveryPolicy } from '../pubsub/defaultSubscriptionPolicy';
 import { createEventStore } from '../eventstore/EventStoreFactory';
 import {
   DependencyChecker,
@@ -600,6 +601,12 @@ export class ServiceBootstrap {
     }
 
     const resolvedServiceName = serviceName;
+    const resolvedTopicPrefix =
+      this.config.pubsub?.topicPrefix ??
+      process.env.PUBSUB_TOPIC_PREFIX ??
+      resolvedServiceName;
+    const resolvedSubscriptionId =
+      this.config.pubsub?.subscriptionId ?? resolvedServiceName;
     const resolvedFirebaseProjectId = firebaseProjectId as string;
     const resolvedPubsubProjectId = pubsubProjectId as string;
 
@@ -638,13 +645,15 @@ export class ServiceBootstrap {
       pubsub: {
         projectId: resolvedPubsubProjectId,
         emulatorHost: pubsubEmulatorHost,
-        topicPrefix:
-          this.config.pubsub?.topicPrefix ??
-          process.env.PUBSUB_TOPIC_PREFIX ??
-          resolvedServiceName,
-        subscriptionId:
-          this.config.pubsub?.subscriptionId ?? resolvedServiceName,
-        subscriptionOptions: this.config.pubsub?.subscriptionOptions,
+        topicPrefix: resolvedTopicPrefix,
+        subscriptionId: resolvedSubscriptionId,
+        subscriptionOptions: withDefaultDeliveryPolicy(
+          this.config.pubsub?.subscriptionOptions,
+          {
+            topicPrefix: resolvedTopicPrefix,
+            subscriptionId: resolvedSubscriptionId,
+          },
+        ),
         autoCreateResources: this.config.pubsub?.autoCreateResources ?? true,
         cleanupOnClose: this.config.pubsub?.cleanupOnClose ?? false,
         closePubSubClient: this.config.pubsub?.closePubSubClient ?? true,

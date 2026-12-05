@@ -46,6 +46,79 @@ void describe('Tracing - integration', () => {
     assert.doesNotMatch(stdout, /instrumentationScope/);
   });
 
+  // The trace context of a request that the gateway did not sample, and of one that it did
+  const notSampled = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00';
+  const sampled = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01';
+  const route = /name: 'GET \/orders\/:orderId'/;
+
+  void it('follows the sampling flag of the incoming context without a sampling ratio', async () => {
+    const skipped = await runFixture({
+      OTEL_TRACES_EXPORTER: 'console',
+      FIXTURE_TRACEPARENT: notSampled,
+    });
+    const recorded = await runFixture({
+      OTEL_TRACES_EXPORTER: 'console',
+      FIXTURE_TRACEPARENT: sampled,
+    });
+
+    assert.doesNotMatch(skipped.stdout, route);
+    assert.match(recorded.stdout, route);
+  });
+
+  void it('records a request whose incoming context is not sampled when the ratio is 1', async () => {
+    const { stdout } = await runFixture({
+      OTEL_TRACES_EXPORTER: 'console',
+      TRACE_SAMPLING_RATIO: '1',
+      FIXTURE_TRACEPARENT: notSampled,
+    });
+
+    assert.match(stdout, route);
+  });
+
+  void it('does not record a request whose incoming context is sampled when the ratio is 0', async () => {
+    const { stdout } = await runFixture({
+      OTEL_TRACES_EXPORTER: 'console',
+      TRACE_SAMPLING_RATIO: '0',
+      FIXTURE_TRACEPARENT: sampled,
+    });
+
+    assert.doesNotMatch(stdout, route);
+  });
+
+  void it('takes the sampling ratio from the options before the environment', async () => {
+    // The environment value would be rejected, so the option is the one in use
+    const stop = await startTracing({
+      environmentVariables: {
+        OTEL_TRACES_EXPORTER: 'console',
+        TRACE_SAMPLING_RATIO: 'half',
+      },
+      samplingRatio: 1,
+    });
+
+    await stop();
+  });
+
+  void it('rejects a sampling ratio outside 0 to 1', async () => {
+    await assert.rejects(
+      () =>
+        startTracing({
+          environmentVariables: { OTEL_TRACES_EXPORTER: 'console' },
+          samplingRatio: 2,
+        }),
+      RangeError,
+    );
+    await assert.rejects(
+      () =>
+        startTracing({
+          environmentVariables: {
+            OTEL_TRACES_EXPORTER: 'console',
+            TRACE_SAMPLING_RATIO: 'half',
+          },
+        }),
+      RangeError,
+    );
+  });
+
   void it('returns a stop function that does nothing when no exporter is configured', async () => {
     const stop = await startTracing({ environmentVariables: {} });
 

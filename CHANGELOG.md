@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.9.0] - 2026-12-05
+
+### Added
+
+- A default dead letter policy and retry policy for every subscription of the service: 10 delivery attempts, then the message moves to the topic `<topicPrefix>-dlq-<subscriptionId>`, and a wait between deliveries that grows from 10 s to 600 s. `pubsub.subscriptionOptions` overrides it field by field: a field given replaces only that default. Unit tests check the defaults and the override on the in-memory Pub/Sub, and an end to end test on the emulator checks the policies on the real subscription and a message that keeps failing reaching the dead letter topic.
+- `samplingRatio` option of `startTracing` and the environment variable `TRACE_SAMPLING_RATIO`: a ratio from 0 to 1 of the requests to record, decided by trace id and whatever the sampling flag of the incoming context says. Off when neither is set, so the tracing keeps following the flag of the incoming context (`parentbased_always_on`). The option wins over the variable, and a value outside 0 to 1 throws a `RangeError`. Integration tests with the OpenTelemetry SDK check an unsampled context recorded with ratio 1, a sampled context not recorded with ratio 0, and the flag followed without a ratio.
+- An integration test that reads `severity` on the JSON line of an error record of the built-in logger, and a Logs section of the README that lists the fields of a record.
+
+### Changed
+
+- Depends on `@emmett-community/emmett-google-firestore` ^0.10.0, `@emmett-community/emmett-google-pubsub` ^0.9.0 and `@emmett-community/emmett-observability` ^0.4.0 (the logger writes `severity`, the one Cloud Logging reads).
+- The event store has no counters document: `eventStore.collections` takes only `streams`, and an append writes only its own stream.
+
+### Removed
+
+- `eventStore.collections.counters`.
+
 ## [0.8.0] - 2026-11-28
 
 ### Changed

@@ -14,9 +14,26 @@ export type StartTracingOptions = {
   /** Defaults to `NODE_ENV`. */
   environment?: string;
   environmentVariables?: NodeJS.ProcessEnv;
+  /**
+   * Fraction of the requests that are traced, from 0 to 1, chosen by the trace id and ignoring
+   * the sampling flag of the incoming trace context, so every service that uses the same ratio
+   * makes the same decision for the same trace. Defaults to `TRACE_SAMPLING_RATIO`. Without
+   * either, the sampler of the OpenTelemetry SDK applies: it follows the flag of the incoming
+   * context and samples a request that has none.
+   */
+  samplingRatio?: number;
 };
 
 const noTracing: StopTracing = () => Promise.resolve();
+
+const readSamplingRatio = (
+  option: number | undefined,
+  environment: NodeJS.ProcessEnv,
+): number | undefined => {
+  if (option !== undefined) return option;
+  const value = environment.TRACE_SAMPLING_RATIO?.trim();
+  return value ? Number(value) : undefined;
+};
 
 /**
  * Starts OpenTelemetry tracing for the process, with spans for incoming and outgoing HTTP
@@ -29,6 +46,9 @@ const noTracing: StopTracing = () => Promise.resolve();
  * import { startTracing } from '@emmett-community/emmett-google-services-bootstrap/tracing';
  * await startTracing({ serviceName: 'orders-service' });
  * ```
+ *
+ * Set `samplingRatio` (or `TRACE_SAMPLING_RATIO`) to trace a fraction of the requests, whatever
+ * the sampling flag of the incoming context says.
  *
  * It does nothing unless an exporter is configured through the standard environment variables:
  * `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` export over OTLP/HTTP, for
@@ -46,7 +66,10 @@ export const startTracing = async (
   const toConsole = environment.OTEL_TRACES_EXPORTER === 'console';
   if (!toOtlp && !toConsole) return noTracing;
 
+  const ratio = readSamplingRatio(options.samplingRatio, environment);
+
   const stop = await initTracing({
+    ...(ratio !== undefined && { sampling: { ratio, parentBased: false } }),
     serviceName:
       options.serviceName ?? environment.OTEL_SERVICE_NAME ?? 'unknown_service',
     serviceVersion: options.serviceVersion,

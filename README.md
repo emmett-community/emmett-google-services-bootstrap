@@ -35,7 +35,7 @@ Minimal service dependencies:
 ```json
 {
   "dependencies": {
-    "@emmett-community/emmett-google-services-bootstrap": "^0.8.0"
+    "@emmett-community/emmett-google-services-bootstrap": "^0.9.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21"
@@ -92,8 +92,10 @@ await bootstrap.startApi({
 - `PUBSUB_EMULATOR_HOST`: PubSub emulator host
 - `PUBSUB_TOPIC_PREFIX`: prefix of topics and subscriptions (used when `pubsub.topicPrefix` is not set; defaults to the service name)
 - `INTERNAL_ALLOWED_CALLERS` and `INTERNAL_AUDIENCE`: read by `internalAuthOptionsFromEnvironment` (see Internal routes)
+- `TRACE_SAMPLING_RATIO`: ratio from 0 to 1 of the requests the tracing records (see Tracing)
 - `LOG_LEVEL`: default log level for built-in logger
-- `NODE_ENV`: forwarded to logging helpers
+- `NODE_ENV`: forwarded to logging helpers; `development` and `test` select the pretty log output instead of JSON
+- `LOG_PRETTY`: `true` selects the pretty log output
 
 ### Options
 
@@ -115,7 +117,6 @@ const config: ServiceBootstrapConfig = {
   eventStore: {
     collections: {
       streams: 'orders-service-streams',
-      counters: '_orders-service-counters',
     },
   },
   outbox: {
@@ -146,10 +147,29 @@ Event and command subscriptions are named after the service, so they survive res
 
 `pubsub.subscriptionId` defaults to the service name. `includeRealtimeDatabaseCheck: false` leaves the Realtime Database out of the default dependency checks, for services that do not use it.
 
+### Dead letter and retry policy
+
+Every subscription of the service gets a delivery policy by default, so a message whose handler keeps failing is delivered again with a growing wait and then set aside, instead of being redelivered at once until it expires:
+
+- Dead letter: after 10 delivery attempts the message moves to the topic `<topicPrefix>-dlq-<subscriptionId>`, one topic for all the subscriptions of the service. The message bus creates the topic.
+- Retry: the wait between two deliveries grows from 10 s to 600 s.
+
+`pubsub.subscriptionOptions` overrides it field by field: a field you give replaces only that default.
+
+```typescript
+pubsub: {
+  subscriptionOptions: {
+    deadLetterPolicy: { maxDeliveryAttempts: 5 }, // keeps the default dead letter topic
+    retryPolicy: { minimumBackoff: { seconds: 1 } }, // keeps the default maximum backoff
+  },
+},
+```
+
+A subscription that already exists gets the policy on the next start. An end to end test on the emulator checks the policies on the subscription and a message that keeps failing reaching the dead letter topic.
+
 ### Event store collection names
 
-- `eventStore.collections.streams`: Firestore collection that stores stream metadata (defaults to `"streams"`).
-- `eventStore.collections.counters`: Firestore collection for shared counters (defaults to `"_counters"`).
+- `eventStore.collections.streams`: Firestore collection that stores the streams and their events (defaults to `"streams"`). An append writes only the stream it appends to, so appends to different streams do not contend.
 
 ### Event store hooks
 
@@ -274,6 +294,17 @@ const openApiOptions = {
 
 `startApi()` closes the HTTP server first, then the message bus, Firestore and the Firebase app, and last flushes the pending spans when tracing was started.
 
+### Logs
+
+The built-in logger (`observability.createLogger`, on by default) is the one of `@emmett-community/emmett-observability`. It writes one JSON line per record to stdout, with these fields:
+
+- `level`: the numeric level of Pino (30 info, 40 warn, 50 error);
+- `severity`: the name Cloud Logging reads (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`), so a filter or an alert on severity sees the errors, which would otherwise show as `DEFAULT`;
+- `time`, `msg`, `service.name` and, when `observability.environment` or `NODE_ENV` is set, `deployment.environment`;
+- `trace_id` and `span_id` inside an active span.
+
+With `NODE_ENV` set to `development` or `test`, or `LOG_PRETTY=true`, the output is the pretty one for a terminal, with no `severity`. An integration test checks the `severity` of an error record in the JSON output.
+
 ### Tracing
 
 `@emmett-community/emmett-google-services-bootstrap/tracing` starts OpenTelemetry tracing for the process: spans for incoming and outgoing HTTP requests and for the Express routes, next to the spans the Emmett libraries create. Instrumentation must be in place before the instrumented modules load, so this entry is loaded on its own with `node --import`, before the service:
@@ -293,6 +324,12 @@ It does nothing unless an exporter is configured with the standard environment v
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: export over OTLP/HTTP, for example to an OpenTelemetry Collector running next to the service.
 - `OTEL_TRACES_EXPORTER=console`: write the spans to the console, to check them locally.
+
+By default the tracing follows the sampling flag of the incoming trace context (`parentbased_always_on`): a request whose context is not marked as sampled is not recorded. Cloud Run does not mark most requests of the users as sampled, so most of them have no trace. To record a ratio of the requests whatever the incoming flag says, set `samplingRatio` (a number from 0 to 1) or the environment variable `TRACE_SAMPLING_RATIO`; the option wins over the variable. The decision is made by trace id, so every service that gets the same trace makes the same choice. It is off when neither is set, and a value outside 0 to 1 makes `startTracing` throw a `RangeError`:
+
+```typescript
+await startTracing({ serviceName: 'orders-service', samplingRatio: 0.1 });
+```
 
 `OTEL_SERVICE_NAME` is used when `serviceName` is not given. The tracing entry registers the OpenTelemetry hook for ES modules (Node.js 20.6 or later), so an Express app imported with `import` is instrumented too. On shutdown, the bootstrap flushes the pending spans after its other tasks.
 

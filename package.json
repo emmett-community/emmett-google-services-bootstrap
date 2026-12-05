@@ -1,6 +1,6 @@
 {
   "name": "@emmett-community/emmett-google-services-bootstrap",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -82,10 +82,10 @@
   ],
   "dependencies": {
     "@emmett-community/emmett-expressjs-with-openapi": "^0.10.0",
-    "@emmett-community/emmett-google-firestore": "^0.9.0",
-    "@emmett-community/emmett-google-pubsub": "^0.8.0",
+    "@emmett-community/emmett-google-firestore": "^0.10.0",
+    "@emmett-community/emmett-google-pubsub": "^0.9.0",
     "@emmett-community/emmett-google-realtime-db": "^0.10.0",
-    "@emmett-community/emmett-observability": "^0.3.0",
+    "@emmett-community/emmett-observability": "^0.4.0",
     "@event-driven-io/emmett": "^0.39.0",
     "@google-cloud/pubsub": "^4.9.0",
     "@my-f-startup/firebase-auth-express": "^0.1.0",

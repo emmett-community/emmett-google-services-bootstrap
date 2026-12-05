@@ -47,7 +47,6 @@ void describe('EventStoreFactory - unit', () => {
       database,
       collections: {
         streams: 'custom-streams',
-        counters: 'custom-counters',
       },
     });
 
@@ -60,10 +59,13 @@ void describe('EventStoreFactory - unit', () => {
       .doc('stream-1')
       .collection('events')
       .get();
-    const counters = await firestore.collection('custom-counters').get();
+    const collections = await firestore.listCollections();
 
     assert.equal(events.size, 1);
-    assert.equal(counters.size, 1);
+    assert.deepEqual(
+      collections.map((collection) => collection.id),
+      ['custom-streams'],
+    );
   });
 
   void it('passes the hooks to the Firestore event store', async () => {

@@ -57,6 +57,12 @@ export type PubSubConfig = {
    * Defaults to the service name.
    */
   subscriptionId?: string;
+  /**
+   * Options of every subscription of the service. Without a `deadLetterPolicy` the service gets
+   * one with 10 delivery attempts and the dead letter topic `<topicPrefix>-dlq-<subscriptionId>`,
+   * and without a `retryPolicy` one with a backoff from 10 to 600 seconds. A policy given here
+   * replaces its default.
+   */
   subscriptionOptions?: SubscriptionOptions;
   autoCreateResources?: boolean;
   cleanupOnClose?: boolean;
@@ -177,7 +183,8 @@ export type ResolvedPubSubConfig = {
   emulatorHost?: string;
   topicPrefix: string;
   subscriptionId: string;
-  subscriptionOptions?: SubscriptionOptions;
+  /** The options given, with the default dead letter and retry policies where none was given. */
+  subscriptionOptions: SubscriptionOptions;
   autoCreateResources: boolean;
   cleanupOnClose: boolean;
   closePubSubClient: boolean;

@@ -173,6 +173,91 @@ void describe('ServiceBootstrap message bus wiring - unit', () => {
     await ctx.messageBus.close();
   });
 
+  const policiesOf = async (
+    config: Partial<ServiceBootstrapConfig> = {},
+  ): Promise<{
+    deadLetterPolicy?: {
+      deadLetterTopic?: string;
+      maxDeliveryAttempts?: number;
+    };
+    retryPolicy?: {
+      minimumBackoff?: { seconds: number };
+      maximumBackoff?: { seconds: number };
+    };
+  }> => {
+    const pubsub = new InMemoryPubSub();
+    const ctx = await createBootstrap(pubsub, config).initialize();
+
+    ctx.messageBus.subscribe(async () => {}, 'OrderCreated');
+    await ctx.messageBus.start();
+
+    const prefix = ctx.config.pubsub.topicPrefix;
+    const [metadata] = await pubsub
+      .topic(`${prefix}-evt-OrderCreated`)
+      .subscription(
+        `${prefix}-evt-OrderCreated-${ctx.config.pubsub.subscriptionId}`,
+      )
+      .getMetadata();
+
+    await ctx.messageBus.close();
+    return metadata;
+  };
+
+  void it('gives every subscription a dead letter policy and a retry policy by default', async () => {
+    delete process.env.PUBSUB_TOPIC_PREFIX;
+
+    const policies = await policiesOf();
+
+    assert.equal(policies.deadLetterPolicy?.maxDeliveryAttempts, 10);
+    assert.match(
+      policies.deadLetterPolicy?.deadLetterTopic ?? '',
+      /(^|\/)orders-dlq-orders$/,
+    );
+    assert.deepEqual(policies.retryPolicy, {
+      minimumBackoff: { seconds: 10 },
+      maximumBackoff: { seconds: 600 },
+    });
+  });
+
+  void it('names the dead letter topic after the topic prefix and the subscription id', async () => {
+    delete process.env.PUBSUB_TOPIC_PREFIX;
+
+    const policies = await policiesOf({
+      pubsub: { topicPrefix: 'stg', subscriptionId: 'orders-worker' },
+    });
+
+    assert.match(
+      policies.deadLetterPolicy?.deadLetterTopic ?? '',
+      /(^|\/)stg-dlq-orders-worker$/,
+    );
+  });
+
+  void it('replaces a default policy with the one given, and keeps the other default', async () => {
+    delete process.env.PUBSUB_TOPIC_PREFIX;
+
+    const policies = await policiesOf({
+      pubsub: {
+        subscriptionOptions: {
+          watchdog: { enabled: false },
+          deadLetterPolicy: {
+            deadLetterTopic: 'my-dead-letters',
+            maxDeliveryAttempts: 5,
+          },
+        },
+      },
+    });
+
+    assert.equal(policies.deadLetterPolicy?.maxDeliveryAttempts, 5);
+    assert.match(
+      policies.deadLetterPolicy?.deadLetterTopic ?? '',
+      /(^|\/)my-dead-letters$/,
+    );
+    assert.deepEqual(policies.retryPolicy, {
+      minimumBackoff: { seconds: 10 },
+      maximumBackoff: { seconds: 600 },
+    });
+  });
+
   void it('prefers the configured topic prefix over PUBSUB_TOPIC_PREFIX', () => {
     process.env.PUBSUB_TOPIC_PREFIX = 'stg';
 

@@ -31,7 +31,17 @@ import {
 } from '../lifecycle/GracefulShutdown';
 import { registerSignalHandlers } from '../lifecycle/SignalHandlers';
 import { getTracingShutdown } from '../tracing/shutdown';
+import type { PersonalData } from '@my-f-startup/google-firestore-crypto-shredding';
+import {
+  createFirestoreIdempotency,
+  useIdempotency,
+  type Idempotency,
+} from '@my-f-startup/google-firestore-idempotency';
 import type { Inbox } from '@my-f-startup/google-firestore-inbox';
+import {
+  createServicePersonalData,
+  type ServicePersonalData,
+} from '../personalData/createServicePersonalData';
 import type { Outbox } from '@my-f-startup/google-firestore-outbox';
 import { createServiceInbox } from '../messaging/inbox';
 import {
@@ -69,6 +79,13 @@ export type ServiceBootstrapContext = {
   outbox?: Outbox;
   /** Inbox shared by the subscribers of the service. */
   inbox: Inbox;
+  /**
+   * Defined when `idempotency` is configured. `createApp` registers it in the application; an
+   * application built another way registers it with `useIdempotency`.
+   */
+  idempotency?: Idempotency;
+  /** Defined when `personalData` is configured. `forget(userId)` erases a subject. */
+  personalData?: PersonalData;
   logger?: BootstrapLogger;
   getCurrentTime: () => Date;
   config: ResolvedServiceBootstrapConfig;
@@ -204,12 +221,19 @@ export class ServiceBootstrap {
       },
     );
 
-    return getApplication({
+    const app = await getApplication({
       cacheControl: DEFAULT_CACHE_CONTROL,
       ...(options.appOptions ?? {}),
       openApiValidator,
       observability: logger ? { logger } : undefined,
     });
+
+    if (this.resolveConfig().idempotency) {
+      const { idempotency } = await this.initialize();
+      useIdempotency(app, idempotency!);
+    }
+
+    return app;
   }
 
   /**
@@ -340,10 +364,30 @@ export class ServiceBootstrap {
         })
       : undefined;
 
+    const servicePersonalData: ServicePersonalData | undefined =
+      resolvedConfig.personalData
+        ? await createServicePersonalData({
+            firestore,
+            config: resolvedConfig.personalData,
+            keyWrapper: resolvedConfig._testOverrides?.keyWrapper,
+            logger,
+          })
+        : undefined;
+    const personalData = servicePersonalData?.personalData;
+
+    const idempotency = resolvedConfig.idempotency
+      ? createFirestoreIdempotency({
+          ...resolvedConfig.idempotency,
+          firestore,
+          logger,
+        })
+      : undefined;
+
     const eventStore = this.buildEventStore({
       firestore,
       database,
       outbox,
+      personalData,
       logger,
     });
 
@@ -362,6 +406,7 @@ export class ServiceBootstrap {
       messageBus,
       firestore,
       firebaseApp: firebase.app,
+      closeKms: servicePersonalData?.close,
     });
 
     this.dependencyChecker = new DependencyChecker({ logger });
@@ -382,6 +427,8 @@ export class ServiceBootstrap {
       messageBus,
       outbox,
       inbox,
+      idempotency,
+      personalData,
       logger,
       getCurrentTime: resolvedConfig.getCurrentTime,
       config: resolvedConfig,
@@ -494,10 +541,11 @@ export class ServiceBootstrap {
     firestore: Firestore;
     database: Database;
     outbox?: Outbox;
+    personalData?: PersonalData;
     logger?: BootstrapLogger;
   }): EventStore {
     const resolvedConfig = this.resolveConfig();
-    const { firestore, database, outbox, logger } = options;
+    const { firestore, database, outbox, personalData, logger } = options;
 
     const override = resolvedConfig._testOverrides?.eventStore;
     if (override) {
@@ -514,6 +562,7 @@ export class ServiceBootstrap {
       projections: resolvedConfig.projections,
       collections: resolvedConfig.eventStore.collections,
       hooks,
+      personalData,
       logger,
     });
 
@@ -594,6 +643,19 @@ export class ServiceBootstrap {
 
     if (!pubsubProjectId) {
       missing.push('pubsub.projectId (or PUBSUB_PROJECT_ID)');
+    }
+
+    const kmsKeyName =
+      this.config.personalData?.kmsKeyName ?? process.env.PERSONAL_DATA_KMS_KEY;
+
+    // The fake that takes the place of Cloud KMS is only for keys kept in the emulator
+    if (
+      this.config.personalData &&
+      !kmsKeyName &&
+      !firestoreEmulatorHost &&
+      !this.config._testOverrides?.keyWrapper
+    ) {
+      missing.push('personalData.kmsKeyName (or PERSONAL_DATA_KMS_KEY)');
     }
 
     if (missing.length > 0) {
@@ -692,6 +754,22 @@ export class ServiceBootstrap {
         collection:
           this.config.inbox?.collection ?? `${resolvedServiceName}-inbox`,
       },
+      idempotency: this.config.idempotency
+        ? {
+            ...this.config.idempotency,
+            collection:
+              this.config.idempotency.collection ??
+              `${resolvedServiceName}-idempotency`,
+          }
+        : undefined,
+      personalData: this.config.personalData
+        ? {
+            collection:
+              this.config.personalData.collection ??
+              `${resolvedServiceName}-keys`,
+            kmsKeyName,
+          }
+        : undefined,
       _testOverrides: this.config._testOverrides,
     };
 
@@ -728,6 +806,7 @@ export class ServiceBootstrap {
     messageBus: MessageBusWithLifecycle;
     firestore: Firestore;
     firebaseApp: FirebaseAppNamespace.App;
+    closeKms?: () => Promise<void>;
   }): void {
     const shutdownManager = this.getShutdownManager();
 
@@ -750,6 +829,10 @@ export class ServiceBootstrap {
         name: 'firebaseApp',
         close: () => options.firebaseApp.delete(),
       });
+    }
+
+    if (options.closeKms) {
+      shutdownManager.register({ name: 'kms', close: options.closeKms });
     }
 
     // Last, so the spans of the other shutdown tasks are flushed too

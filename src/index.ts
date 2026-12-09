@@ -5,6 +5,7 @@ export * from './pubsub';
 export * from './lifecycle';
 export * from './eventstore';
 export * from './messaging';
+export * from './personalData';
 export * from './security';
 export { realtimeDBInlineProjection } from '@emmett-community/emmett-google-realtime-db';
 export {

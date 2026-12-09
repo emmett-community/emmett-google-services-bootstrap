@@ -10,7 +10,9 @@ import {
 import type { EventStore } from '@event-driven-io/emmett';
 import type { Firestore } from '@google-cloud/firestore';
 import type { Database } from 'firebase-admin/database';
+import type { PersonalData } from '@my-f-startup/google-firestore-crypto-shredding';
 import type { Logger } from '../types/config';
+import { withPersonalData } from './withPersonalData';
 
 export type EventStoreFactoryOptions = {
   firestore: Firestore;
@@ -19,10 +21,13 @@ export type EventStoreFactoryOptions = {
   logger?: Logger;
   collections?: FirestoreEventStoreOptions['collections'];
   hooks?: FirestoreEventStoreOptions['hooks'];
+  /** Encrypts the personal fields the events declare. */
+  personalData?: PersonalData;
 };
 
 /**
- * Create a Firestore-backed event store and wire RealtimeDB projections if provided.
+ * Create a Firestore-backed event store and wire RealtimeDB projections if provided. The
+ * encryption sits under the projections: they receive clear values, the store only encrypted ones.
  */
 export const createEventStore = <T extends EventStore = EventStore>(
   options: EventStoreFactoryOptions,
@@ -31,13 +36,16 @@ export const createEventStore = <T extends EventStore = EventStore>(
     options;
   const observability = logger ? { logger } : undefined;
 
-  const baseEventStore = asEventStore(
-    getFirestoreEventStore(firestore, {
-      observability,
-      collections,
-      hooks,
-    }),
-  ) as unknown as T;
+  const baseEventStore = withPersonalData(
+    asEventStore(
+      getFirestoreEventStore(firestore, {
+        observability,
+        collections,
+        hooks,
+      }),
+    ) as unknown as T,
+    options.personalData,
+  );
 
   if (projections && projections.length > 0) {
     return wireRealtimeDBProjections<T>({

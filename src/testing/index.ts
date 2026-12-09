@@ -3,6 +3,7 @@ import { InMemoryFirestore } from '@emmett-community/emmett-google-firestore/tes
 import { createInMemoryMessageBus } from '@emmett-community/emmett-google-pubsub/testing';
 import { createInMemoryDatabase } from '@emmett-community/emmett-google-realtime-db/testing';
 import type { Firestore } from '@google-cloud/firestore';
+import { fakeKeyWrapper } from '@my-f-startup/google-firestore-crypto-shredding/testing';
 import type { Auth } from 'firebase-admin/auth';
 import type { Database } from 'firebase-admin/database';
 import { ServiceBootstrap } from '../bootstrap/ServiceBootstrap';
@@ -67,6 +68,7 @@ export const createTestServiceBootstrap = (
     pubsub: { projectId: 'test-project', ...config.pubsub },
     observability: { createLogger: false, ...config.observability },
     _testOverrides: {
+      keyWrapper: fakeKeyWrapper(),
       ...overrides,
       firebaseAdmin:
         firebaseAdmin as ServiceBootstrapOverrides['firebaseAdmin'],

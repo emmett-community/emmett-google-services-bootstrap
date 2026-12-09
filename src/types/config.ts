@@ -4,6 +4,8 @@ import type {
 } from '@emmett-community/emmett-google-pubsub';
 import type { RealtimeDBInlineProjectionDefinition } from '@emmett-community/emmett-google-realtime-db';
 import type { FirestoreEventStoreOptions } from '@emmett-community/emmett-google-firestore';
+import type { KeyWrapper } from '@my-f-startup/google-firestore-crypto-shredding';
+import type { IdempotencyOptions } from '@my-f-startup/google-firestore-idempotency';
 import type { InboxOptions } from '@my-f-startup/google-firestore-inbox';
 import type { OutboxOptions } from '@my-f-startup/google-firestore-outbox';
 import type {
@@ -100,6 +102,38 @@ export type InboxConfig = {
   Pick<InboxOptions, 'leaseMs' | 'renewEveryMs' | 'expiryMs' | 'now'>
 >;
 
+/**
+ * `Idempotency-Key` for the HTTP handlers wrapped with `idempotent` of
+ * `@my-f-startup/google-firestore-idempotency`.
+ */
+export type IdempotencyConfig = {
+  /** Defaults to `<serviceName>-idempotency`. */
+  collection?: string;
+} & Partial<Pick<IdempotencyOptions, 'leaseMs' | 'expiryMs' | 'now'>>;
+
+/**
+ * Encryption of the personal fields the events declare in `metadata.personalData`, with a key per
+ * subject.
+ */
+export type PersonalDataConfig = {
+  /** Collection of the keys. Defaults to `<serviceName>-keys`. */
+  collection?: string;
+  /**
+   * Cloud KMS key that wraps the key of each subject
+   * (`projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>`). Defaults to
+   * `PERSONAL_DATA_KMS_KEY`. Required, except against the Firestore emulator.
+   */
+  kmsKeyName?: string;
+};
+
+export type ResolvedIdempotencyConfig = IdempotencyConfig & {
+  collection: string;
+};
+
+export type ResolvedPersonalDataConfig = PersonalDataConfig & {
+  collection: string;
+};
+
 export type ResolvedOutboxConfig = OutboxConfig & { collection: string };
 
 export type ResolvedInboxConfig = InboxConfig & { collection: string };
@@ -141,6 +175,8 @@ export type ServiceBootstrapOverrides = {
   pubsub?: PubSub;
   eventStore?: EventStore;
   messageBus?: MessageBusWithLifecycle;
+  /** Used instead of Cloud KMS when `personalData` is configured. */
+  keyWrapper?: KeyWrapper;
 };
 
 /**
@@ -158,6 +194,10 @@ export type ServiceBootstrapConfig = {
   /** Without it the service publishes nothing through an outbox and `ctx.outbox` is undefined. */
   outbox?: OutboxConfig;
   inbox?: InboxConfig;
+  /** Without it a request with an `Idempotency-Key` to an `idempotent` handler fails. */
+  idempotency?: IdempotencyConfig;
+  /** Without it appending an event that declares personal data fails. */
+  personalData?: PersonalDataConfig;
   observability?: ObservabilityConfig;
   projections?: RealtimeDBInlineProjectionDefinition[];
   getCurrentTime?: () => Date;
@@ -201,6 +241,8 @@ export type ResolvedServiceBootstrapConfig = {
   };
   outbox?: ResolvedOutboxConfig;
   inbox: ResolvedInboxConfig;
+  idempotency?: ResolvedIdempotencyConfig;
+  personalData?: ResolvedPersonalDataConfig;
   observability: ObservabilityConfig;
   projections: RealtimeDBInlineProjectionDefinition[];
   getCurrentTime: () => Date;

@@ -9,6 +9,7 @@ Service bootstrap for event-driven apps using Google Cloud. This package wires F
 - ✅ One orchestrator to initialize Firebase, PubSub, and event store wiring
 - ✅ Realtime DB projections hooked automatically
 - ✅ Transactional outbox for the published events and an inbox for the subscribers, wired to the event store and the message bus
+- ✅ `Idempotency-Key` for HTTP handlers and encryption of personal data with a key per subject, both optional
 - ✅ Built-in dependency checks and graceful shutdown
 - ✅ OpenAPI-ready app creation with sensible defaults, `Cache-Control: private, no-store` on every response among them (`appOptions.cacheControl` replaces it)
 - ✅ Auth security handlers available without extra service deps, for users and for internal routes called by Google services
@@ -21,7 +22,7 @@ Most Emmett services repeat the same bootstrap work: Firebase Admin init, Firest
 ## How it relates to other emmett-community packages
 
 - It is **for application entrypoints** (service `index.ts`).
-- It composes existing packages (firestore, pubsub, realtime-db, observability, expressjs-with-openapi), plus `@my-f-startup/google-firestore-outbox` and `@my-f-startup/google-firestore-inbox` for reliable messaging and `@my-f-startup/google-internal-auth` for internal routes.
+- It composes existing packages (firestore, pubsub, realtime-db, observability, expressjs-with-openapi), plus `@my-f-startup/google-firestore-outbox` and `@my-f-startup/google-firestore-inbox` for reliable messaging, `@my-f-startup/google-firestore-idempotency` for repeated requests, `@my-f-startup/google-firestore-crypto-shredding` for personal data and `@my-f-startup/google-internal-auth` for internal routes.
 - It keeps domain code untouched and wiring centralized.
 
 ## Installation
@@ -35,7 +36,7 @@ Minimal service dependencies:
 ```json
 {
   "dependencies": {
-    "@emmett-community/emmett-google-services-bootstrap": "^0.9.0"
+    "@emmett-community/emmett-google-services-bootstrap": "^0.10.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21"
@@ -93,6 +94,7 @@ await bootstrap.startApi({
 - `PUBSUB_TOPIC_PREFIX`: prefix of topics and subscriptions (used when `pubsub.topicPrefix` is not set; defaults to the service name)
 - `INTERNAL_ALLOWED_CALLERS` and `INTERNAL_AUDIENCE`: read by `internalAuthOptionsFromEnvironment` (see Internal routes)
 - `TRACE_SAMPLING_RATIO`: ratio from 0 to 1 of the requests the tracing records (see Tracing)
+- `PERSONAL_DATA_KMS_KEY`: Cloud KMS key that wraps the keys of personal data (see Personal data)
 - `LOG_LEVEL`: default log level for built-in logger
 - `NODE_ENV`: forwarded to logging helpers; `development` and `test` select the pretty log output instead of JSON
 - `LOG_PRETTY`: `true` selects the pretty log output
@@ -211,6 +213,60 @@ messageBus.subscribe(async (event) => {
 
 The side effects outside Firestore declare a class (`repeatable`, `keyed`, `checkable` or `unverifiable`) that says what happens when a delivery finds them interrupted. `leaseMs`, `renewEveryMs`, `expiryMs` and `now` are passed to the inbox. Records marked `done` carry `expiresAt`, for a Firestore TTL policy on the collection. The inbox errors (`InboxBusyError`, `LeaseLostError`, `UnverifiableEffectError`) and types are re-exported by this package.
 
+### Idempotency-Key
+
+With `idempotency` configured, a request repeated with the same `Idempotency-Key` header is applied once, and the repetition is answered with the stored response. Wrap the handlers that create a record or apply a difference with `idempotent` of `@my-f-startup/google-firestore-idempotency`, and pass `record` to the append, so the mark that the request was applied commits with the events:
+
+```typescript
+import { idempotent } from '@my-f-startup/google-firestore-idempotency';
+
+const bootstrap = new ServiceBootstrap({
+  serviceName: 'orders-service',
+  idempotency: {}, // keys in orders-service-idempotency
+});
+
+export const addItem = on(
+  idempotent(async (request, { applied, record }) => {
+    if (!applied) {
+      await eventStore.appendToStream(orderId, [itemAdded], {
+        beforeCommit: record,
+      });
+    }
+    return Created({ createdId: itemId });
+  }),
+);
+```
+
+`createApp()` and `startApi()` register it in the application. `collection`, `leaseMs`, `expiryMs` and `now` are passed to the library; its readme describes the behavior of each situation. Create a Firestore TTL policy on `expiresAt` of the collection. Without the option, a request that carries the header to an `idempotent` handler fails.
+
+### Personal data
+
+Events cannot be rewritten, so the personal data they hold is encrypted with a key per subject, and erasing a subject deletes the key. With `personalData` configured, an event says whose data it holds and which fields of its `data` are personal:
+
+```typescript
+const bootstrap = new ServiceBootstrap({
+  serviceName: 'orders-service',
+  personalData: {}, // keys in orders-service-keys
+});
+
+const orderPlaced = {
+  type: 'OrderPlaced',
+  data: { orderId, address },
+  metadata: { personalData: { subject: userId, fields: ['address'] } },
+};
+
+// Later, to erase the user
+await ctx.personalData.forget(userId);
+```
+
+- The fields are encrypted before the event is stored: the streams and the outbox hold them encrypted.
+- `readStream`, `aggregateStream` and the inline projections get the clear values.
+- Events published through the outbox carry neither those fields nor the declaration. A handler that calls `ctx.messageBus.publish` itself publishes what it is given.
+- After `forget`, the fields are absent when the stream is read, so `evolve` and the projections must accept that, and appending personal data of that subject fails with `SubjectForgottenError`. The read models still hold what they projected: the service deletes them.
+- Without the option, appending an event that declares personal data fails.
+
+The key of each subject is wrapped by a symmetric Cloud KMS key, given in `personalData.kmsKeyName` or `PERSONAL_DATA_KMS_KEY`; the service account needs permission to encrypt and decrypt with it. Without it the service does not start, except against the Firestore emulator, where a fake that protects nothing takes its place. Do not add a TTL policy to the collection of the keys: the marks of forgotten subjects must stay.
+
 ## API
 
 ### ServiceBootstrap
@@ -223,7 +279,7 @@ The side effects outside Firestore declare a class (`repeatable`, `keyed`, `chec
 - `startApi()` initializes, runs checks, creates the app, and starts the HTTP server.
 - `checkReadiness()` runs the readiness checks (also available as `ctx.checkReadiness`).
 
-`ctx.eventStore` follows Emmett's `EventStore` contract: `readStream` returns `{ events, currentStreamVersion, streamExists }`. `ctx.outbox` (when `outbox` is configured) and `ctx.inbox` are described above.
+`ctx.eventStore` follows Emmett's `EventStore` contract: `readStream` returns `{ events, currentStreamVersion, streamExists }`. `ctx.outbox` (when `outbox` is configured), `ctx.inbox`, `ctx.idempotency` and `ctx.personalData` (when their options are configured) are described above.
 
 The inline projections are written right after the append commits, in a separate store, so a process that stops in between leaves the read models of that stream behind. `ctx.projectStream(streamName)` brings them up to date by applying the stored events of the stream to the configured projections: it is the `projectStream` of `@emmett-community/emmett-google-realtime-db`, wired to the event store and the projections of the service. Each projection skips the events it already applied, so calling it on a stream that is up to date changes nothing. A service typically calls it when a read model it expects is missing:
 
@@ -351,7 +407,7 @@ The Realtime Database client has no tracing of its own; the projections are trac
 
 ## Testing
 
-`@emmett-community/emmett-google-services-bootstrap/testing` builds a service bootstrap on the in-memory Firestore, Realtime Database and Pub/Sub of the `/testing` entries of the platform libraries, with no emulator and no network. The event store, the projections, the message bus, the outbox and the inbox are the real ones:
+`@emmett-community/emmett-google-services-bootstrap/testing` builds a service bootstrap on the in-memory Firestore, Realtime Database and Pub/Sub of the `/testing` entries of the platform libraries, with no emulator and no network. The event store, the projections, the message bus, the outbox, the inbox, the idempotency and the encryption of personal data are the real ones, with a fake in the place of Cloud KMS:
 
 ```typescript
 import { createTestServiceBootstrap } from '@emmett-community/emmett-google-services-bootstrap/testing';

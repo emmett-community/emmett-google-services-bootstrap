@@ -6,6 +6,7 @@ import {
   type Outbox,
   type OutboxMessage,
 } from '@my-f-startup/google-firestore-outbox';
+import { withoutPersonalData } from '../personalData/events';
 import type {
   Logger,
   MessageBusWithLifecycle,
@@ -21,6 +22,7 @@ export type ServiceOutboxOptions = {
 
 /**
  * Outbox whose messages are published as events on the message bus, keeping their `messageId`.
+ * Published events carry no personal data, whether they are published after the append or later.
  */
 export const createServiceOutbox = (options: ServiceOutboxOptions): Outbox => {
   const { firestore, messageBus, config, logger } = options;
@@ -29,12 +31,14 @@ export const createServiceOutbox = (options: ServiceOutboxOptions): Outbox => {
     ...config,
     firestore,
     logger,
-    publish: (message: OutboxMessage) =>
-      messageBus.publish({
+    publish: (message: OutboxMessage) => {
+      const { data, metadata } = withoutPersonalData(message);
+      return messageBus.publish({
         type: message.type,
-        data: message.data,
-        metadata: { ...message.metadata, messageId: message.messageId },
-      } as Event),
+        data,
+        metadata: { ...metadata, messageId: message.messageId },
+      } as Event);
+    },
   });
 };
 

@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.10.0] - 2026-12-08
+
+### Added
+
+- `idempotency` option: the HTTP handlers wrapped with `idempotent` of `@my-f-startup/google-firestore-idempotency` apply a request repeated with the same `Idempotency-Key` once, and answer the repetition with the stored response. Keys are kept in `idempotency.collection` (default `<serviceName>-idempotency`). `createApp` and `startApi` register it in the application, and `ctx.idempotency` is there for an application built another way. Integration tests on `startApi` check a repetition, a reused key and a key without the option.
+- `personalData` option: the fields an event declares in `metadata.personalData` (`{ subject, fields }`) are encrypted with a key per subject before they are stored, through `@my-f-startup/google-firestore-crypto-shredding`. Reading and aggregating a stream and the projections get the clear values, and the events published through the outbox carry neither those fields nor the declaration. `ctx.personalData.forget(subject)` deletes the key of a subject. Keys are kept in `personalData.collection` (default `<serviceName>-keys`), wrapped by the Cloud KMS key of `personalData.kmsKeyName` or `PERSONAL_DATA_KMS_KEY`, which is required except against the Firestore emulator.
+- Appending an event that declares personal data without the `personalData` option fails, so it is never stored in clear by mistake.
+- `createTestServiceBootstrap` supports both options, with a fake in the place of Cloud KMS.
+
+### Changed
+
+- Depends on `@emmett-community/emmett-google-realtime-db` ^0.11.0.
+
 ## [0.9.0] - 2026-12-05
 
 ### Added

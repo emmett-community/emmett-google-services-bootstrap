@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.13.0] - 2026-12-20
+
+### Added
+
+- `getETagValueFromIfMatch` and `toWeakETag` are exported by this package, so a service reads the version a client sends in `If-Match` and sends the new one as an `ETag` without depending on `@emmett-community/emmett-expressjs-with-openapi`. A unit test uses both, and the readme explains how a handler passes the version to the command as the expected version of the stream.
+- Unit tests of the wiring with the Firestore event store: the read model stores the version the append reported (`_metadata.streamPosition`), which is the version a client holds as an `ETag`, and a read that fails on a stale version brings the read model of the stream up to date before the conflict goes on.
+
+### Changed
+
+- Depends on `@emmett-community/emmett-google-firestore` ^0.11.0, whose reads check `expectedStreamVersion` and whose stream with no events has the version -1, and on `@emmett-community/emmett-google-realtime-db` ^0.12.0, which brings the read models of a stream up to date when a read or an append fails with a version conflict. The bootstrap adds no logic of its own for it.
+
 ## [0.12.0] - 2026-12-20
 
 ### Added

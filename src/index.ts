@@ -13,11 +13,13 @@ export { ProblemDocument } from 'http-problem-details';
 export {
   createFirebaseAuthSecurityHandlers,
   Created,
+  getETagValueFromIfMatch,
   lazyApplication,
   NoContent,
   NotFound,
   OK,
   on,
+  toWeakETag,
   type ErrorToProblemDetailsMapping,
   type ImportedHandlerModules,
 } from '@emmett-community/emmett-expressjs-with-openapi';

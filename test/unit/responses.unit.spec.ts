@@ -6,6 +6,8 @@ import {
   NotFound,
   OK,
   ProblemDocument,
+  getETagValueFromIfMatch,
+  toWeakETag,
   type ErrorToProblemDetailsMapping,
 } from '../../src';
 
@@ -26,6 +28,14 @@ void describe('Response helpers re-exported by the bootstrap - unit', () => {
     const mapError: ErrorToProblemDetailsMapping = () => undefined;
 
     assert.equal(typeof mapError, 'function');
+  });
+
+  void it('reads the version of the client from If-Match and sends the new one as an ETag', () => {
+    const request = { headers: { 'if-match': 'W/"7"' } } as never;
+
+    assert.equal(getETagValueFromIfMatch(request), '7');
+    assert.equal(toWeakETag(BigInt(8)), 'W/"8"');
+    assert.equal(typeof NoContent({ eTag: toWeakETag(BigInt(8)) }), 'function');
   });
 
   void it('builds the Problem Details body of an error with its code', () => {

@@ -1,6 +1,6 @@
 {
   "name": "@emmett-community/emmett-google-services-bootstrap",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -91,8 +91,8 @@
     "@google-cloud/pubsub": "^4.9.0",
     "@my-f-startup/firebase-auth-express": "^0.1.0",
     "@my-f-startup/google-firestore-crypto-shredding": "^0.1.0",
-    "@my-f-startup/google-firestore-idempotency": "^0.1.0",
-    "@my-f-startup/google-firestore-inbox": "^0.1.0",
+    "@my-f-startup/google-firestore-idempotency": "^0.2.0",
+    "@my-f-startup/google-firestore-inbox": "^0.2.0",
     "@my-f-startup/google-firestore-outbox": "^0.1.0",
     "@my-f-startup/google-internal-auth": "^0.1.0",
     "@opentelemetry/instrumentation": "^0.52.1",

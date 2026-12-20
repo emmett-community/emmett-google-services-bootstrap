@@ -42,7 +42,7 @@ const startService = async (idempotency?: IdempotencyConfig) => {
   });
 
   const { port } = server.address() as AddressInfo;
-  const post = (key?: string, units = 1) =>
+  const post = (key?: string, units = 1, operationId?: string) =>
     fetch(`http://127.0.0.1:${port}/orders/order-1/items`, {
       method: 'POST',
       headers: {
@@ -50,7 +50,7 @@ const startService = async (idempotency?: IdempotencyConfig) => {
         'content-type': 'application/json',
         ...(key ? { 'idempotency-key': key } : {}),
       },
-      body: JSON.stringify({ units }),
+      body: JSON.stringify({ units, operationId }),
     });
 
   const items = async () =>
@@ -77,6 +77,19 @@ void describe('Idempotency-Key of the service - integration', () => {
 
     const reused = await post('k1', 2);
     assert.equal(reused.status, 422);
+
+    await bootstrap.shutdown('test', 0);
+  });
+
+  void it('lets the handler decide that an operation already applied changes nothing, whatever the key', async () => {
+    const { bootstrap, post, items } = await startService({});
+
+    const first = await post('k1', 1, 'operation-1');
+    const again = await post('k2', 1, 'operation-1');
+
+    assert.equal(first.status, 201);
+    assert.equal(again.status, 201);
+    assert.equal(await items(), 1);
 
     await bootstrap.shutdown('test', 0);
   });

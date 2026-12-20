@@ -11,7 +11,6 @@ export {
   type HandleOutcome,
   type HandleResult,
   type Inbox,
-  type RecordInTransaction,
 } from '@my-f-startup/google-firestore-inbox';
 export type {
   Outbox,

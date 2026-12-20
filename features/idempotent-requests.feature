@@ -9,6 +9,12 @@ Feature: Idempotent requests
     Then it is applied once
     And both times the client gets the same response
 
+  Scenario: An operation already applied changes nothing, whatever the key
+    Given the service accepts idempotency keys
+    And a request with an operation id was applied
+    When a client sends the same operation id with another key
+    Then it is not applied again
+
   Scenario: A key used for another request is refused
     Given the service accepts idempotency keys
     And a request with a key was applied

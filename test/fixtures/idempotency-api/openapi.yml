@@ -25,6 +25,8 @@ paths:
               properties:
                 units:
                   type: integer
+                operationId:
+                  type: string
       responses:
         '201':
           description: The item was added

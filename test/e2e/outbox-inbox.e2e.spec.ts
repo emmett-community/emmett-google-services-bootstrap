@@ -83,14 +83,10 @@ void describe('Outbox and inbox E2E', () => {
         ctx.inbox.handle({
           handler: 'confirmOrder',
           messageId: messageIdOf(event),
-          firestore: async (record) => {
-            await ctx.eventStore.appendToStream(
-              'confirmation-1',
-              [{ type: 'OrderConfirmed', data: { orderId: 'order-1' } }],
-              { beforeCommit: record } as Parameters<
-                typeof ctx.eventStore.appendToStream
-              >[2],
-            );
+          firestore: async () => {
+            await ctx.eventStore.appendToStream('confirmation-1', [
+              { type: 'OrderConfirmed', data: { orderId: 'order-1' } },
+            ]);
           },
         });
       handled = handle().then(handle);

@@ -1,7 +1,6 @@
 import type { Event } from '@event-driven-io/emmett';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { AppendToStreamOptions } from '@emmett-community/emmett-google-firestore';
 import type { RealtimeDBInlineProjectionDefinition } from '@emmett-community/emmett-google-realtime-db';
 import type { Firestore } from '@google-cloud/firestore';
 import { createTestServiceBootstrap } from '../../../src/testing';
@@ -201,7 +200,7 @@ void describe('Outbox and inbox of the service - unit', () => {
     await bootstrap.shutdown('test', 0);
   });
 
-  void it('handles a message once through the inbox, with the record in the transaction of the append', async () => {
+  void it('handles a message once through the inbox, with the record written after the append', async () => {
     const { bootstrap, firestore } = createTestServiceBootstrap({
       serviceName: 'orders',
     });
@@ -212,14 +211,9 @@ void describe('Outbox and inbox of the service - unit', () => {
       ctx.inbox.handle({
         handler: 'placeOrder',
         messageId: 'message-1',
-        firestore: async (record) => {
+        firestore: async () => {
           appends++;
-          const options: AppendToStreamOptions = { beforeCommit: record };
-          await ctx.eventStore.appendToStream(
-            'order-1',
-            [placed('order-1')],
-            options,
-          );
+          await ctx.eventStore.appendToStream('order-1', [placed('order-1')]);
         },
       });
 
@@ -235,6 +229,49 @@ void describe('Outbox and inbox of the service - unit', () => {
       'placeOrder:message-1',
     );
     assert.equal(record?.state, 'done');
+
+    await bootstrap.shutdown('test', 0);
+  });
+
+  void it('runs the effects again, changing nothing, when the handling stopped before the record', async () => {
+    const { bootstrap, firestore } = createTestServiceBootstrap({
+      serviceName: 'orders',
+    });
+    const ctx = await bootstrap.initialize();
+    let stop = true;
+
+    // Safe to repeat: an order already placed changes nothing
+    const handle = () =>
+      ctx.inbox.handle({
+        handler: 'placeOrder',
+        messageId: 'message-1',
+        firestore: async () => {
+          const { streamExists } = await ctx.eventStore.readStream('order-1');
+          if (!streamExists) {
+            await ctx.eventStore.appendToStream('order-1', [placed('order-1')]);
+          }
+          if (stop) {
+            stop = false;
+            throw new Error('The process stopped');
+          }
+        },
+      });
+
+    await assert.rejects(handle(), /process stopped/);
+    assert.equal(
+      await readDocument(firestore, 'orders-inbox', 'placeOrder:message-1'),
+      undefined,
+    );
+
+    const retry = await handle();
+
+    assert.equal(retry.outcome, 'handled');
+    assert.equal((await ctx.eventStore.readStream('order-1')).events.length, 1);
+    assert.equal(
+      (await readDocument(firestore, 'orders-inbox', 'placeOrder:message-1'))
+        ?.state,
+      'done',
+    );
 
     await bootstrap.shutdown('test', 0);
   });

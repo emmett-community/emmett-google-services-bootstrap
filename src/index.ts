@@ -8,6 +8,7 @@ export * from './messaging';
 export * from './personalData';
 export * from './security';
 export { realtimeDBInlineProjection } from '@emmett-community/emmett-google-realtime-db';
+export { idempotent } from '@my-f-startup/google-firestore-idempotency';
 export {
   createFirebaseAuthSecurityHandlers,
   lazyApplication,

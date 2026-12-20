@@ -41,7 +41,13 @@ Feature: Reliable messaging
     Then the events it records are stored once
     And the inbox shows the message as handled
 
-  Scenario: The inbox record is stored with the events it caused
+  Scenario: The inbox record is stored after the events it caused
     Given a subscriber records events while handling a message
     When the events are recorded
-    Then the inbox record of the message is stored in the same transaction
+    Then the inbox record of the message is stored after them
+
+  Scenario: A handling that stopped before the inbox record runs again
+    Given a subscriber recorded its events and stopped before the inbox record
+    When the message is delivered again
+    Then the subscriber runs again and changes nothing
+    And the inbox shows the message as handled

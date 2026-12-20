@@ -193,17 +193,14 @@ Without `outbox`, nothing changes: `ctx.outbox` is `undefined` and handlers that
 
 ### Inbox
 
-`ctx.inbox` is an inbox of `@my-f-startup/google-firestore-inbox` for the subscribers of the service, in `inbox.collection` (default `<serviceName>-inbox`), so a message delivered again, to the same replica or to another one, is handled once. Each record is keyed by `<handler>:<messageId>`, so all subscribers share the collection. Pass the `record` function to the `beforeCommit` option of the append, so the record commits with the events:
+`ctx.inbox` is an inbox of `@my-f-startup/google-firestore-inbox` for the subscribers of the service, in `inbox.collection` (default `<serviceName>-inbox`), so a message delivered again, to the same replica or to another one, is handled once. Each record is keyed by `<handler>:<messageId>`, so all subscribers share the collection. The inbox writes the record after the Firestore side effects, so a handling that stops in between runs them again: they must be safe to repeat, which for an event store means a command that appends no events when its effect is already in the stream.
 
 ```typescript
 messageBus.subscribe(async (event) => {
   await ctx.inbox.handle({
     handler: 'confirmOrder',
     messageId: event.metadata.messageId,
-    firestore: (record) =>
-      ctx.eventStore.appendToStream(orderId, [orderConfirmed], {
-        beforeCommit: record,
-      }),
+    firestore: () => confirmOrder(orderId), // appends nothing when the order is already confirmed
     external: [
       { name: 'sendEmail', class: 'keyed', run: ({ key }) => email.send(key) },
     ],
@@ -215,10 +212,10 @@ The side effects outside Firestore declare a class (`repeatable`, `keyed`, `chec
 
 ### Idempotency-Key
 
-With `idempotency` configured, a request repeated with the same `Idempotency-Key` header is applied once, and the repetition is answered with the stored response. Wrap the handlers that create a record or apply a difference with `idempotent` of `@my-f-startup/google-firestore-idempotency`, and pass `record` to the append, so the mark that the request was applied commits with the events:
+With `idempotency` configured, a request repeated with the same `Idempotency-Key` header is answered with the stored response. Wrap the handlers that create a record or apply a difference with `idempotent`, which this package exports:
 
 ```typescript
-import { idempotent } from '@my-f-startup/google-firestore-idempotency';
+import { idempotent, ServiceBootstrap } from '@emmett-community/emmett-google-services-bootstrap';
 
 const bootstrap = new ServiceBootstrap({
   serviceName: 'orders-service',
@@ -226,16 +223,14 @@ const bootstrap = new ServiceBootstrap({
 });
 
 export const addItem = on(
-  idempotent(async (request, { applied, record }) => {
-    if (!applied) {
-      await eventStore.appendToStream(orderId, [itemAdded], {
-        beforeCommit: record,
-      });
-    }
+  idempotent(async (request) => {
+    await addItemToOrder(request.body); // appends nothing when the operation is already in the stream
     return Created({ createdId: itemId });
   }),
 );
 ```
+
+The library keeps responses, not effects. A request that stops after its effect and before its response is stored runs again after the lease, so the handler must be safe to repeat: a command whose effect is already in the stream appends no events, and one that applies a difference carries an id of the operation, recorded in the event, that it looks for in the stream.
 
 `createApp()` and `startApi()` register it in the application. `collection`, `leaseMs`, `expiryMs` and `now` are passed to the library; its readme describes the behavior of each situation. Create a Firestore TTL policy on `expiresAt` of the collection. Without the option, a request that carries the header to an `idempotent` handler fails.
 

@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.11.0] - 2026-12-20
+
+### Added
+
+- `idempotent` is exported by this package, so a service imports it from here and not from `@my-f-startup/google-firestore-idempotency`. An integration test calls it through this export, with a handler that looks for the id of the operation in the stream and appends nothing when it is already there, whatever the key.
+- A unit test of an inbox handling that stops after the Firestore side effects and before the record: the next delivery runs them again, appends nothing and writes the record.
+
+### Changed
+
+- Depends on `@my-f-startup/google-firestore-idempotency` ^0.2.0, whose `idempotent` handler receives only the request and keeps only the response, and on `@my-f-startup/google-firestore-inbox` ^0.2.0, whose `firestore` side effects take no `record` and are followed by the record. The readme, the features and the tests describe handlers and subscribers that are safe to repeat.
+
+### Removed
+
+- The `RecordInTransaction` type is no longer exported.
+
 ## [0.10.0] - 2026-12-08
 
 ### Added

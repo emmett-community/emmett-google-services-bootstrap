@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.12.0] - 2026-12-20
+
+### Added
+
+- `Created`, `NotFound` and the `ErrorToProblemDetailsMapping` type are exported by this package, next to `OK`, `NoContent` and `on`, so a service imports every response helper and the error mapping from here and does not depend on `@emmett-community/emmett-expressjs-with-openapi`. `ProblemDocument` is exported too, so a service builds the Problem Details body of a domain error without depending on `http-problem-details`. Unit tests use the helpers and the class through these exports.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

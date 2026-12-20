@@ -312,6 +312,25 @@ export const getReady = (req: Request, res: Response, next: NextFunction) =>
 
 `/health` answers `200 { "status": "ok" }`. `/ready` answers `200 { "status": "ready", "checks": [...] }` when Firestore, the Realtime Database (unless `includeRealtimeDatabaseCheck` is `false`), the message bus and the configured `dependencies` answer, and `503 { "status": "unavailable", "checks": [...] }` otherwise. Each check has a 3 s timeout.
 
+### Responses and error mapping
+
+A handler is wrapped with `on` and returns one of the response helpers `OK`, `Created`, `NoContent` and `NotFound`. The `mapError` option takes an `ErrorToProblemDetailsMapping`, which returns a `ProblemDocument` (Problem Details, RFC 7807) for the errors it recognises. All of them are exported by this package, so a service imports them from here:
+
+```typescript
+import {
+  Created,
+  NotFound,
+  on,
+  ProblemDocument,
+  type ErrorToProblemDetailsMapping,
+} from '@emmett-community/emmett-google-services-bootstrap';
+
+export const mapError: ErrorToProblemDetailsMapping = (error) =>
+  error.message === 'Order does not exist'
+    ? new ProblemDocument({ detail: error.message, status: 404 }, { code: 'ORDER_DOES_NOT_EXIST' })
+    : undefined;
+```
+
 ### Internal routes
 
 A route called by a Google service, such as the outbox job called by Cloud Scheduler, is protected by an OpenAPI security scheme wired to `createInternalAuthHandler`, which this package re-exports from `@my-f-startup/google-internal-auth`. It accepts a bearer ID token issued by Google for `audience` (the URL of the service) whose verified email is one of `allowedCallers`, and rejects everything when either is missing:

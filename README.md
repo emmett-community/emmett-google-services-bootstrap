@@ -331,6 +331,24 @@ export const mapError: ErrorToProblemDetailsMapping = (error) =>
     : undefined;
 ```
 
+### Versions in `If-Match` and `ETag`
+
+A request that changes a resource that exists carries the version the client holds in the `If-Match` header, and the handler passes it to the command as the expected version of the stream, so a request that is repeated after another change fails instead of applying on top of it. `getETagValueFromIfMatch(request)` reads the version from the header, and `toWeakETag(version)` builds the `ETag` that a response sends back (`NoContent({ eTag })`, `OK({ body, eTag })`). Both are exported by this package, next to the response helpers.
+
+The version is the version of the stream in the event store: the read model stores it in `_metadata.streamPosition`, which is the version the append reported, and a read of the event store checks it. When the version the client holds is not the one of the store, the read or the append fails with an `ExpectedVersionConflictError`, which the Express library answers as 412 with the code `VERSION_CONFLICT`, and the read models of that stream are brought up to date before the error goes on (`@emmett-community/emmett-google-realtime-db` does it, so the client that reads the resource next gets the current version and not the one it already held).
+
+```typescript
+import { NoContent, getETagValueFromIfMatch, on, toWeakETag } from '@emmett-community/emmett-google-services-bootstrap';
+
+export const deactivate = on(async (request) => {
+  const result = await handle(eventStore, userId, (state) => decide(command, state), {
+    expectedStreamVersion: BigInt(getETagValueFromIfMatch(request)),
+    retry: NoRetries, // the version came from the client, so the same call cannot succeed on a retry
+  });
+  return NoContent({ eTag: toWeakETag(result.nextExpectedStreamVersion) });
+});
+```
+
 ### Internal routes
 
 A route called by a Google service, such as the outbox job called by Cloud Scheduler, is protected by an OpenAPI security scheme wired to `createInternalAuthHandler`, which this package re-exports from `@my-f-startup/google-internal-auth`. It accepts a bearer ID token issued by Google for `audience` (the URL of the service) whose verified email is one of `allowedCallers`, and rejects everything when either is missing:
